@@ -65,6 +65,27 @@ def test_resizer(image_size, resize_mode, resize_only_if_bigger, skip_reencode, 
         check_one_image_size(image_resized, image_original, image_size, resize_mode, resize_only_if_bigger)
 
 
+@pytest.mark.parametrize("source_format", ["jpg", "png", "webp", "bmp"])
+@pytest.mark.parametrize("encode_quality, encode_format", testformat)
+def test_skip_reencode_image_format(source_format, encode_quality, encode_format):
+    image = np.arange(16 * 16 * 3, dtype=np.uint8).reshape(16, 16, 3)
+    source = cv2.imencode("." + source_format, image)[1].tobytes()
+    stream = io.BytesIO(source)
+    stream.seek(4)
+    resizer = Resizer(16, "no", False, encode_quality=encode_quality, encode_format=encode_format, skip_reencode=True)
+
+    output, width, height, _, _, err = resizer(stream)
+
+    assert err is None
+    assert (width, height) == (16, 16)
+    if source_format == encode_format:
+        assert output == source
+    else:
+        decoded = cv2.imdecode(np.frombuffer(source, np.uint8), cv2.IMREAD_UNCHANGED)
+        expected = cv2.imencode("." + encode_format, decoded, resizer.encode_params)[1]
+        assert output == expected.tobytes()
+
+
 def test_resizer_filter():
     current_folder = os.path.dirname(__file__)
     test_folder = current_folder + "/" + "resize_test_image"

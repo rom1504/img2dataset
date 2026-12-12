@@ -4,7 +4,6 @@ import albumentations as A
 import cv2
 import numpy as np
 from enum import Enum
-import imghdr  # pylint: disable=deprecated-module
 import os
 
 _INTER_STR_TO_CV2 = {
@@ -66,6 +65,17 @@ def inter_str_to_cv2(inter_str):
     return _INTER_STR_TO_CV2[inter_str]
 
 
+def _image_format(data):
+    """Identify the formats that can pass through without re-encoding."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
 class Resizer:
     """
     Resize images
@@ -117,13 +127,10 @@ class Resizer:
         cv2_img_quality = None
         if encode_format == "jpg":
             cv2_img_quality = int(cv2.IMWRITE_JPEG_QUALITY)
-            self.what_ext = "jpeg"
         elif encode_format == "png":
             cv2_img_quality = int(cv2.IMWRITE_PNG_COMPRESSION)
-            self.what_ext = "png"
         elif encode_format == "webp":
             cv2_img_quality = int(cv2.IMWRITE_WEBP_QUALITY)
-            self.what_ext = "webp"
         if cv2_img_quality is None:
             raise ValueError(f"Invalid option for encode_format: {encode_format}")
         self.encode_params = [cv2_img_quality, encode_quality]
@@ -145,9 +152,9 @@ class Resizer:
             with SuppressStdoutStderr():
                 cv2.setNumThreads(1)
                 img_stream.seek(0)
-                encode_needed = imghdr.what(img_stream) != self.what_ext if self.skip_reencode else True
-                img_stream.seek(0)
-                img_buf = np.frombuffer(img_stream.read(), np.uint8)
+                data = img_stream.read()
+                encode_needed = not self.skip_reencode or _image_format(data) != self.encode_format
+                img_buf = np.frombuffer(data, np.uint8)
                 img = cv2.imdecode(img_buf, cv2.IMREAD_UNCHANGED)
                 if img is None:
                     raise ValueError("Image decoding error")
@@ -224,7 +231,7 @@ class Resizer:
                 if encode_needed:
                     img_str = cv2.imencode(f".{self.encode_format}", img, params=self.encode_params)[1].tobytes()
                 else:
-                    img_str = img_buf.tobytes()
+                    img_str = data
                 return img_str, width, height, original_width, original_height, None
 
         except Exception as err:  # pylint: disable=broad-except
