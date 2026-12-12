@@ -1,4 +1,7 @@
 from img2dataset.reader import Reader
+import bz2
+import gzip
+import lzma
 import os
 from fixtures import generate_input_file, setup_fixtures
 import pytest
@@ -7,6 +10,45 @@ import time
 import gc
 import psutil
 import pandas as pd
+
+
+def read_url_shards(url_list, input_format, tmp_path):
+    reader = Reader(
+        url_list=str(url_list),
+        input_format=input_format,
+        url_col="url",
+        caption_col=None,
+        verify_hash_col=None,
+        verify_hash_type=None,
+        save_additional_columns=None,
+        number_sample_per_shard=1,
+        done_shards=[],
+        tmp_path=str(tmp_path),
+    )
+    return [(shard_id, pd.read_feather(path)["url"].tolist()) for shard_id, path in reader]
+
+
+@pytest.mark.parametrize(
+    "input_format,filename,contents,compress",
+    [
+        ("csv", "list.csv.bz2", b"url\nfirst\nsecond\n", bz2.compress),
+        ("jsonl.xz", "list.jsonl.xz", b'{"url": "first"}\n{"url": "second"}\n', lzma.compress),
+        ("txt.gz", "no-extension", b"first\nsecond\n", gzip.compress),
+    ],
+)
+def test_compressed_file(input_format, filename, contents, compress, tmp_path):
+    path = tmp_path / filename
+    path.write_bytes(compress(contents))
+    assert read_url_shards(path, input_format, tmp_path) == [(0, ["first"]), (1, ["second"])]
+
+
+def test_compressed_directory(tmp_path):
+    folder = tmp_path / "lists"
+    folder.mkdir()
+    (folder / "b.txt.bz2").write_bytes(bz2.compress(b"second\n"))
+    (folder / "a.txt.bz2").write_bytes(bz2.compress(b"first\n"))
+    (folder / "uncompressed.txt").write_text("other\n")
+    assert read_url_shards(folder, "txt.bz2", tmp_path) == [(0, ["first"]), (1, ["second"])]
 
 
 def current_memory_usage():
