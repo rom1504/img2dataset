@@ -141,16 +141,12 @@ This module exposes a single function `download` which takes the same arguments 
   * **dummy** does not save. Useful for benchmarks
 * **input_format** decides how to load the urls (default *txt*)
   * **txt** loads the urls as a text file of url, one per line
-  * **txt.gz** loads the urls as a compressed (gzip) txt.gz with a list of url, one per line
   * **csv** loads the urls and optional caption as a csv
-  * **csv.gz** loads the urls and optional caption, as a compressed (gzip) csv.gz
   * **tsv** loads the urls and optional caption as a tsv
-  * **tsv.gz** loads the urls and optional caption, as a compressed (gzip) tsv.gz
   * **json** loads the urls and optional caption as a json
-  * **json.gz** loads the urls and optional caption, as a compressed (gzip) json.gz
   * **jsonl** loads the urls and optional caption as a jsonl. see [jsonlines](https://jsonlines.org/) for more
-  * **jsonl.gz** loads the urls and optional caption, as a compressed (gzip) jsonl.gz. see [jsonlines](https://jsonlines.org/) for more
   * **parquet** loads the urls and optional caption as a parquet
+  * For txt, csv, tsv, json and jsonl files, compression is inferred from file extensions registered with fsspec. For example, `--input_format csv` reads a single `urls.csv.bz2` file. You can also specify the compression in the format, such as `txt.gz` or `jsonl.xz`. When reading a directory, the full format selects the files to load (e.g. `jsonl.xz` selects `*.jsonl.xz`).
 * **url_col** the name of the url column for parquet and csv (default *url*)
 * **caption_col** the name of the caption column for parquet and csv (default *None*)
 * **bbox_col** the name of the bounding box column. Bounding boxes are assumed to have format ```[x_min, y_min, x_max, y_max]```, with all elements being floats in *[0,1]* (relative to the size of the image). If *None*, then no bounding box blurring is performed (default *None*)

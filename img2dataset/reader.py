@@ -43,6 +43,8 @@ class Reader:
         start_shard_id: int = 0,
     ) -> None:
         self.input_format = input_format
+        self.compression = fsspec.utils.infer_compression(input_format)
+        self.file_format = input_format.rsplit(".", 1)[0] if self.compression else input_format
         self.url_col = url_col
         self.caption_col = caption_col
         self.verify_hash_col = verify_hash_col
@@ -63,9 +65,9 @@ class Reader:
         else:
             self.input_files = [url_path]
 
-        if self.input_format in ["txt", "txt.gz"]:
+        if self.file_format == "txt":
             self.column_list = ["url"]
-        elif self.input_format in ["json", "json.gz", "jsonl", "jsonl.gz", "csv", "csv.gz", "tsv", "tsv.gz", "parquet"]:
+        elif self.file_format in ["json", "jsonl", "csv", "tsv"] or self.input_format == "parquet":
             self.column_list = self.save_additional_columns if self.save_additional_columns is not None else []
             if self.caption_col is not None:
                 self.column_list = self.column_list + ["caption"]
@@ -80,35 +82,19 @@ class Reader:
 
     def _save_to_arrow(self, input_file, start_shard_id):
         """Read the input file and save to arrow files in a temporary directory"""
-        if self.input_format in [
-            "txt",
-            "txt.gz",
-            "csv",
-            "csv.gz",
-            "tsv",
-            "tsv.gz",
-            "json",
-            "json.gz",
-            "jsonl",
-            "jsonl.gz",
-        ]:
-            compression = None
-            if self.input_format.endswith(".gz"):
-                compression = "gzip"
-            with self.fs.open(input_file, encoding="utf-8", mode="rb", compression=compression) as file:
-                if self.input_format in ["txt", "txt.gz"]:
+        if self.input_format != "parquet":
+            with self.fs.open(input_file, mode="rb", compression=self.compression or "infer") as file:
+                if self.file_format == "txt":
                     df = csv_pa.read_csv(file, read_options=csv_pa.ReadOptions(column_names=["url"]))
-                elif self.input_format in ["json", "json.gz"]:
+                elif self.file_format == "json":
                     df = pa.Table.from_pandas(pd.read_json(file))
-                elif self.input_format in ["csv", "csv.gz"]:
+                elif self.file_format == "csv":
                     df = csv_pa.read_csv(file)
-                elif self.input_format in ["tsv", "tsv.gz"]:
+                elif self.file_format == "tsv":
                     df = csv_pa.read_csv(file, parse_options=csv_pa.ParseOptions(delimiter="\t"))
-                elif self.input_format in ["jsonl", "jsonl.gz"]:
-                    df = json_pa.read_json(file)
                 else:
-                    raise ValueError(f"Unknown input format {self.input_format}")
-        elif self.input_format == "parquet":
+                    df = json_pa.read_json(file)
+        else:
             with self.fs.open(input_file, mode="rb") as file:
                 columns_to_read = [self.url_col]
                 if self.caption_col is not None:
@@ -118,8 +104,6 @@ class Reader:
                 if self.save_additional_columns is not None:
                     columns_to_read += self.save_additional_columns
                 df = pq.read_table(file, columns=columns_to_read)
-        else:
-            raise ValueError(f"Unknown input format {self.input_format}")
 
         column_names = df.column_names
         if self.caption_col is not None:
